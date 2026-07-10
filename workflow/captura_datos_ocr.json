@@ -16,7 +16,7 @@
     },
     {
       "parameters": {
-        "jsCode": "const item = $input.item;\nconst mimeType = item.binary?.attachment_0?.mimeType || 'image/png';\n\nconst buffer = await this.helpers.getBinaryDataBuffer(0, 'attachment_0');\nconst imageData = buffer.toString('base64');\n\n// API key hardcodeada — crea una nueva en console.groq.com/keys\nconst GROQ_API_KEY = 'MI_API_KEY';\n\nconst response = await this.helpers.httpRequest({\n  method: 'POST',\n  url: 'https://api.groq.com/openai/v1/chat/completions',\n  headers: {\n    'Authorization': `Bearer ${GROQ_API_KEY}`,\n    'Content-Type': 'application/json'\n  },\n  body: {\n    model: 'meta-llama/llama-4-scout-17b-16e-instruct',\n    max_tokens: 1000,\n    messages: [{\n      role: 'user',\n      content: [\n        {\n          type: 'image_url',\n          image_url: {\n            url: `data:${mimeType};base64,${imageData}`\n          }\n        },\n        {\n          type: 'text',\n          text: 'Extrae los datos de esta factura colombiana y responde SOLO con un JSON válido sin bloques de código markdown, con estos campos: invoiceNumber, invoiceDate (formato DD/MM/YYYY), vendorName, vendorNIT, clientName, clientNIT, subtotal, taxAmount, total. Si un campo no existe pon null.'\n        }\n      ]\n    }]\n  },\n  json: true\n});\n\nconst text = response.choices[0].message.content;\nreturn [{ json: { text } }];"
+        "jsCode": "const item = $input.item;\nconst mimeType = item.binary?.attachment_0?.mimeType || 'image/png';\nconst buffer = await this.helpers.getBinaryDataBuffer(0, 'attachment_0');\nconst imageBase64 = buffer.toString('base64');\n\nconst requestBody = JSON.stringify({\n  model: 'meta-llama/llama-4-scout-17b-16e-instruct',\n  max_tokens: 1000,\n  messages: [{\n    role: 'user',\n    content: [\n      {\n        type: 'image_url',\n        image_url: {\n          url: `data:${mimeType};base64,${imageBase64}`\n        }\n      },\n      {\n        type: 'text',\n        text: 'Extrae los datos de esta factura colombiana y responde SOLO con un JSON válido sin bloques de código markdown, con estos campos: invoiceNumber, invoiceDate (formato DD/MM/YYYY), vendorName, vendorNIT, clientName, clientNIT, subtotal, taxAmount, total. Si un campo no existe pon null.'\n      }\n    ]\n  }]\n});\n\nreturn [{ json: { ...item.json, _requestBody: requestBody } }];"
       },
       "id": "40d066c2-57a1-4117-9047-2b3a17d39429",
       "name": "Groq Vision Preparar",
@@ -352,22 +352,6 @@
     },
     {
       "parameters": {
-        "resume": "webhook",
-        "responseMode": "lastNode",
-        "options": {}
-      },
-      "id": "babd9363-1cc2-458f-981c-5880391ff935",
-      "name": "Wait for Human Review1",
-      "type": "n8n-nodes-base.wait",
-      "typeVersion": 1.1,
-      "position": [
-        4192,
-        4640
-      ],
-      "webhookId": "82322453-8bc2-4979-90de-d5ffaafe4ec5"
-    },
-    {
-      "parameters": {
         "operation": "append",
         "documentId": {
           "__rl": true,
@@ -694,6 +678,46 @@
         352,
         4928
       ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.groq.com/openai/v1/chat/completions",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "contentType": "raw",
+        "rawContentType": "application/json",
+        "body": "={{ $json._requestBody }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [
+        2144,
+        5632
+      ],
+      "id": "a010f8fa-b8eb-4d4b-bc98-a23b68cb4866",
+      "name": "HTTP Request",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "aqJchSV5z9pHhxJl",
+          "name": "Header Auth account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const response = $input.item.json;\nconst text = response.choices[0].message.content;\nreturn [{ json: { text } }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2352,
+        5632
+      ],
+      "id": "c0ce8bd8-dc16-4fb5-8cdf-db7ec6d09c05",
+      "name": "Code in JavaScript"
     }
   ],
   "pinData": {},
@@ -713,7 +737,7 @@
       "main": [
         [
           {
-            "node": "Code JSON Parser Imagen",
+            "node": "HTTP Request",
             "type": "main",
             "index": 0
           }
@@ -869,26 +893,9 @@
         ]
       ]
     },
-    "Wait for Human Review1": {
-      "main": [
-        [
-          {
-            "node": "Log to Audit Trail1",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
-    },
     "Send a message1": {
       "main": [
-        [
-          {
-            "node": "Wait for Human Review1",
-            "type": "main",
-            "index": 0
-          }
-        ]
+        []
       ]
     },
     "Get many messages1": {
@@ -945,6 +952,28 @@
           }
         ]
       ]
+    },
+    "HTTP Request": {
+      "main": [
+        [
+          {
+            "node": "Code in JavaScript",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code in JavaScript": {
+      "main": [
+        [
+          {
+            "node": "Code JSON Parser Imagen",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
     }
   },
   "active": false,
@@ -956,7 +985,7 @@
     "timezone": "America/Bogota",
     "callerPolicy": "workflowsFromSameOwner"
   },
-  "versionId": "bdcd18fb-9294-4e41-b17f-1f314d9d6e7e",
+  "versionId": "a05735e7-59ca-4397-8d85-8dbd1608d58b",
   "meta": {
     "templateCredsSetupCompleted": true,
     "instanceId": "87776cfe6d1aa555c1d194a45707abc55cb5cfa662475a2847b45a80ebdc0aa2"
