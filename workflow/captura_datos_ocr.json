@@ -1,55 +1,54 @@
 {
-  "meta": {
-    "instanceId": "48aac30adfc5487a33ef16e0e958096f27cef40df3ed0febcbe1ca199e789786"
-  },
+  "name": "captura_datos_ocr — v2 Colombia",
   "nodes": [
     {
-      "id": "558bd0c1-8a24-4b46-ab80-93245682fef8",
-      "name": "Invoice Email Trigger",
-      "type": "n8n-nodes-base.gmailTrigger",
-      "position": [
-        -1184,
-        96
-      ],
       "parameters": {
-        "simple": false,
-        "filters": {
-          "labelIds": [
-            "AP Inbox"
-          ]
-        },
-        "options": {
-          "downloadAttachments": true
-        },
-        "pollTimes": {
-          "item": [
-            {
-              "mode": "everyX",
-              "unit": "minutes",
-              "value": 5
-            }
-          ]
-        }
+        "jsCode": "// FIX: renombrar attachment_0 → file_0 para Extract Text from PDF\nconst item = $input.item;\nreturn [{\n  json: item.json,\n  binary: {\n    file_0: item.binary.attachment_0\n  }\n}];"
       },
-      "typeVersion": 1.3
+      "id": "487198e8-08fc-4105-a2d0-7d7ad7db53d5",
+      "name": "Normalizar Binary PDF",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1760,
+        5312
+      ]
     },
     {
-      "id": "2f998f59-b9c4-4e7a-a3fd-48a2c3a11011",
-      "name": "Workflow Configuration",
-      "type": "n8n-nodes-base.set",
-      "position": [
-        -880,
-        96
-      ],
       "parameters": {
-        "options": {},
+        "jsCode": "const item = $input.item;\nconst mimeType = item.binary?.attachment_0?.mimeType || 'image/png';\n\nconst buffer = await this.helpers.getBinaryDataBuffer(0, 'attachment_0');\nconst imageData = buffer.toString('base64');\n\n// API key hardcodeada — crea una nueva en console.groq.com/keys\nconst GROQ_API_KEY = 'MI_API_KEY';\n\nconst response = await this.helpers.httpRequest({\n  method: 'POST',\n  url: 'https://api.groq.com/openai/v1/chat/completions',\n  headers: {\n    'Authorization': `Bearer ${GROQ_API_KEY}`,\n    'Content-Type': 'application/json'\n  },\n  body: {\n    model: 'meta-llama/llama-4-scout-17b-16e-instruct',\n    max_tokens: 1000,\n    messages: [{\n      role: 'user',\n      content: [\n        {\n          type: 'image_url',\n          image_url: {\n            url: `data:${mimeType};base64,${imageData}`\n          }\n        },\n        {\n          type: 'text',\n          text: 'Extrae los datos de esta factura colombiana y responde SOLO con un JSON válido sin bloques de código markdown, con estos campos: invoiceNumber, invoiceDate (formato DD/MM/YYYY), vendorName, vendorNIT, clientName, clientNIT, subtotal, taxAmount, total. Si un campo no existe pon null.'\n        }\n      ]\n    }]\n  },\n  json: true\n});\n\nconst text = response.choices[0].message.content;\nreturn [{ json: { text } }];"
+      },
+      "id": "40d066c2-57a1-4117-9047-2b3a17d39429",
+      "name": "Groq Vision Preparar",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1760,
+        5632
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// JSON parser para rama IMAGEN — igual que PDF pero invoiceSource = 'image'\nconst raw = $input.item.json.text;\nconst parsed = JSON.parse(raw.replace(/```json|```/g, '').trim());\n\n// Limpiar invoiceNumber\nif (parsed.invoiceNumber) {\n  parsed.invoiceNumber = parsed.invoiceNumber.replace(/\\s+/g, '');\n}\n\n// Convertir fecha — soporta DD/MM/YYYY, DD.MM.YYYY, DD-MM-YYYY\nif (parsed.invoiceDate) {\n  const normalized = parsed.invoiceDate.replace(/[.\\-]/g, '/');\n  const parts = normalized.split('/');\n  if (parts.length === 3) {\n    if (parts[0].length === 4) {\n      parsed.invoiceDate = `${parts[0]}-${parts[1]}-${parts[2]}`;\n    } else {\n      parsed.invoiceDate = `${parts[2]}-${parts[1]}-${parts[0]}`;\n    }\n  }\n}\n\n// Fallback subtotal/tax\nif (!parsed.subtotal && parsed.total) {\n  parsed.subtotal = parsed.total;\n  parsed.taxAmount = 0;\n  parsed.taxRate = 0;\n}\n\n// Source = imagen\nparsed.invoiceSource = 'image';\n\nreturn [{ json: parsed }];"
+      },
+      "id": "8e90cbfe-2c97-4d99-afa8-93d823108813",
+      "name": "Code JSON Parser Imagen",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2880,
+        5632
+      ]
+    },
+    {
+      "parameters": {
         "assignments": {
           "assignments": [
             {
               "id": "id-1",
               "name": "ocrApiUrl",
               "type": "string",
-              "value": "<__PLACEHOLDER_VALUE__OCR API endpoint URL (e.g., OCR.space or Google Vision)__>"
+              "value": ""
             },
             {
               "id": "id-2",
@@ -67,946 +66,902 @@
               "id": "id-4",
               "name": "slackChannel",
               "type": "string",
-              "value": "<__PLACEHOLDER_VALUE__Slack channel ID for notifications__>"
+              "value": ""
             },
             {
               "id": "id-5",
               "name": "auditSheetId",
               "type": "string",
-              "value": "<__PLACEHOLDER_VALUE__Google Sheets ID for audit log__>"
+              "value": ""
             }
           ]
         },
-        "includeOtherFields": true
+        "includeOtherFields": true,
+        "options": {}
       },
-      "typeVersion": 3.4
-    },
-    {
-      "id": "35acbac0-ec82-4a76-b5d9-3b14e0ba068e",
-      "name": "Capture Invoice Metadata",
+      "id": "2f2be3d5-a8fa-48a8-b47d-fde7c8013aaf",
+      "name": "Workflow Configuration1",
       "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
       "position": [
-        -720,
-        96
-      ],
+        1152,
+        5104
+      ]
+    },
+    {
       "parameters": {
-        "options": {},
-        "assignments": {
-          "assignments": [
+        "jsCode": "const item = $input.first();\nconst attachment = item.binary?.attachment_0;\n\nlet fileHash = '';\nif (attachment?.data) {\n  const data = attachment.data;\n  let h1 = 0x811c9dc5;\n  let h2 = 0xc4ceb9fe;\n  for (let i = 0; i < data.length; i++) {\n    const c = data.charCodeAt(i);\n    h1 ^= c;\n    h1 = Math.imul(h1, 0x01000193) >>> 0;\n    h2 ^= (c << 4) ^ i;\n    h2 = Math.imul(h2, 0x01000193) >>> 0;\n  }\n  fileHash = h1.toString(16).padStart(8, '0') + h2.toString(16).padStart(8, '0');\n}\n\nreturn {\n  json: {\n    ...item.json,\n    invoiceSource     : 'email',\n    receivedTimestamp : $now.toISO(),\n    fileHash,\n    vendorName        : item.json.from?.value?.[0]?.name \n                     || item.json.from?.value?.[0]?.address \n                     || item.json.from?.text \n                     || 'Unknown',\n  },\n  binary: item.binary\n};"
+      },
+      "id": "50086484-4d76-48d1-bdf3-e5a28b431170",
+      "name": "Capture Invoice Metadata1",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1344,
+        5104
+      ]
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
             {
-              "id": "id-1",
-              "name": "invoiceSource",
-              "type": "string",
-              "value": "email"
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "loose",
+                  "version": 3
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $binary.attachment_0.mimeType }}",
+                    "rightValue": "application/zip",
+                    "operator": {
+                      "type": "string",
+                      "operation": "contains"
+                    },
+                    "id": "ff154b65-eabe-494d-8eb1-cdb9dd45ef52"
+                  }
+                ],
+                "combinator": "and"
+              }
             },
             {
-              "id": "id-2",
-              "name": "receivedTimestamp",
-              "type": "string",
-              "value": "={{ $now.toISO() }}"
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "loose",
+                  "version": 3
+                },
+                "conditions": [
+                  {
+                    "id": "237ed2a0-4b9a-4bce-b8ed-3650b560e9a9",
+                    "leftValue": "={{ $binary.attachment_0.mimeType }}",
+                    "rightValue": "application/pdf",
+                    "operator": {
+                      "type": "string",
+                      "operation": "contains"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              }
             },
             {
-              "id": "id-3",
-              "name": "fileHash",
-              "type": "string",
-              "value": "={{ $binary.attachment_0 ? $hash($binary.attachment_0.data, 'sha256') : '' }}"
-            },
-            {
-              "id": "id-4",
-              "name": "vendorName",
-              "type": "string",
-              "value": "={{ $json.from?.name || $json.from?.address || 'Unknown' }}"
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "loose",
+                  "version": 3
+                },
+                "conditions": [
+                  {
+                    "id": "cd287679-4ab3-4d04-b2b1-b0e3bb5fbd0d",
+                    "leftValue": "={{ $binary.attachment_0.mimeType }}",
+                    "rightValue": "image/",
+                    "operator": {
+                      "type": "string",
+                      "operation": "contains"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              }
             }
           ]
         },
-        "includeOtherFields": true
+        "looseTypeValidation": true,
+        "options": {}
       },
-      "typeVersion": 3.4
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.4,
+      "position": [
+        1536,
+        5104
+      ],
+      "id": "09dcfa34-c7e2-4fa9-b3f2-6c6c450878df",
+      "name": "Detectar tipo archivo "
     },
     {
-      "id": "43e8d16f-26f2-4d53-b3c7-4d335d423589",
-      "name": "Check File Type",
-      "type": "n8n-nodes-base.if",
-      "position": [
-        -432,
-        96
-      ],
       "parameters": {
-        "options": {},
+        "binaryPropertyName": "=attachment_0"
+      },
+      "type": "n8n-nodes-base.compression",
+      "typeVersion": 1.1,
+      "position": [
+        1744,
+        5072
+      ],
+      "id": "ccf45136-95d3-4a17-8726-6f3712fcb740",
+      "name": "Compression1"
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "loose",
+                  "version": 1
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ Object.values($binary).some(f => f.mimeType?.includes('xml') || f.fileName?.endsWith('.xml')) }}",
+                    "rightValue": "false",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    },
+                    "id": "b2d67510-ec40-4213-880f-f264d263c0a5"
+                  }
+                ],
+                "combinator": "and"
+              }
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "loose",
+                  "version": 1
+                },
+                "conditions": [
+                  {
+                    "id": "29e7d525-a7dc-4902-824c-cc42991bdddf",
+                    "leftValue": "={{ Object.values($binary).some(f => f.mimeType?.includes('pdf') || f.fileName?.endsWith('.pdf')) }}",
+                    "rightValue": "true",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals",
+                      "name": "filter.operator.equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              }
+            }
+          ]
+        },
+        "options": {
+          "looseTypeValidation": true
+        }
+      },
+      "id": "57610239-fe9c-4f36-8eb4-97176ba169c4",
+      "name": "Detectar Tipo Archivo ",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3,
+      "position": [
+        1920,
+        5104
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const binaries = $input.first().binary || {};\nconst xmlKey = Object.keys(binaries).find(k =>\n  binaries[k].mimeType?.includes('xml') || binaries[k].fileName?.endsWith('.xml')\n);\nif (!xmlKey) throw new Error('No XML encontrado. Keys: ' + Object.keys(binaries).join(', '));\n\nconst buffer = await this.helpers.getBinaryDataBuffer(0, xmlKey);\nconst rawXml = buffer.toString('utf-8');\n\nconst start = rawXml.indexOf('<Invoice ');\nconst end   = rawXml.lastIndexOf('</Invoice>');\nconst xml   = (start !== -1 && end !== -1)\n  ? rawXml.substring(start, end + '</Invoice>'.length)\n  : rawXml;\n\nfunction getField(src, tag) {\n  const t = tag.split(':').pop();\n  const re = new RegExp('<(?:[^:> ]+:)?' + t + '(?:\\\\s[^>]*)?>((?:(?!</?(?:[^:> ]+:)?' + t + '[> /])[\\\\s\\\\S])*?)<\\\\/(?:[^:> ]+:)?' + t + '>','i');\n  const m = src.match(re);\n  return m ? m[1].replace(/<[^>]+>/g, '').trim() : '';\n}\nfunction getBlock(src, tag) {\n  const t = tag.split(':').pop();\n  const re = new RegExp('<(?:[^:> ]+:)?' + t + '(?:\\\\s[^>]*)?>([\\\\s\\\\S]*?)<\\\\/(?:[^:> ]+:)?' + t + '>','i');\n  const m = src.match(re);\n  return m ? m[1] : '';\n}\nfunction getAllBlocks(src, tag) {\n  const t = tag.split(':').pop();\n  const re = new RegExp('<(?:[^:> ]+:)?' + t + '(?:\\\\s[^>]*)?>([\\\\s\\\\S]*?)<\\\\/(?:[^:> ]+:)?' + t + '>','gi');\n  const out = []; let m;\n  while ((m = re.exec(src)) !== null) out.push(m[1]);\n  return out;\n}\n\nconst invoiceNumber = getField(xml, 'ID');\nconst invoiceDate   = getField(xml, 'IssueDate');\nconst cufe          = getField(xml, 'UUID');\nconst supplierXml   = getBlock(xml, 'AccountingSupplierParty');\nconst vendorName    = getField(supplierXml, 'Name') || getField(supplierXml, 'RegistrationName');\nconst vendorNIT     = getField(supplierXml, 'CompanyID');\nconst customerXml   = getBlock(xml, 'AccountingCustomerParty');\nconst customerName  = getField(customerXml, 'Name') || getField(customerXml, 'RegistrationName');\nconst lmtXml        = getBlock(xml, 'LegalMonetaryTotal');\nconst subtotal      = parseFloat(getField(lmtXml, 'LineExtensionAmount') || '0') || 0;\nconst total         = parseFloat(getField(lmtXml, 'PayableAmount')        || '0') || 0;\nconst discount      = parseFloat(getField(lmtXml, 'AllowanceTotalAmount') || '0') || 0;\nconst taxBlocks     = getAllBlocks(xml, 'TaxTotal');\nconst taxes = taxBlocks.map(tb => {\n  const subtaxXml = getBlock(tb, 'TaxSubtotal');\n  const catXml    = getBlock(subtaxXml || tb, 'TaxCategory');\n  const schemeXml = getBlock(catXml, 'TaxScheme');\n  return {\n    amount  : parseFloat(getField(tb, 'TaxAmount')   || '0') || 0,\n    name    : getField(schemeXml, 'Name') || '',\n    percent : parseFloat(getField(catXml, 'Percent') || '0') || 0,\n  };\n});\nconst ivaTotal   = taxes.filter(t => t.name.toUpperCase().includes('IVA')).reduce((s, t) => s + t.amount, 0);\nconst taxRate    = subtotal > 0 ? Math.round((ivaTotal / subtotal) * 100) : 19;\nconst lineBlocks = getAllBlocks(xml, 'InvoiceLine');\nconst lineItems  = lineBlocks.map(lb => {\n  const qty      = parseFloat(getField(lb, 'InvoicedQuantity')    || '1') || 1;\n  const amount   = parseFloat(getField(lb, 'LineExtensionAmount') || '0') || 0;\n  const priceXml = getBlock(lb, 'Price');\n  const rate     = parseFloat(getField(priceXml, 'PriceAmount')   || '0') || (qty > 0 ? amount / qty : 0);\n  const desc     = getField(getBlock(lb, 'Item'), 'Description')  || '';\n  const calc     = Math.round(qty * rate * 100) / 100;\n  return { description: desc, quantity: qty, rate, amount, calculatedAmount: calc, amountMatch: Math.abs(calc - amount) <= 1 };\n});\nconst calcSubtotal = Math.round(lineItems.reduce((s, i) => s + i.calculatedAmount, 0) * 100) / 100;\nconst calcTotal    = Math.round((calcSubtotal + ivaTotal) * 100) / 100;\nconst confidence   = { invoiceNumber: invoiceNumber ? 1 : 0, invoiceDate: invoiceDate ? 1 : 0, dueDate: 0, vendorName: vendorName ? 1 : 0, subtotal: subtotal > 0 ? 1 : 0, taxAmount: 1, total: total > 0 ? 1 : 0 };\n\nreturn {\n  json: {\n    invoiceNumber, invoiceDate, dueDate: '', vendorName, vendorNIT, customerName,\n    subtotal, taxAmount: ivaTotal, taxRate, total, discount, lineItems, cufe, taxes, confidence,\n    _source: 'xml-dian',\n    validation: {\n      calculatedSubtotal: calcSubtotal, calculatedTax: ivaTotal, calculatedTotal: calcTotal,\n      subtotalMatch: Math.abs(calcSubtotal - subtotal) <= 1, taxMatch: true,\n      totalMatch: Math.abs(calcTotal - total) <= 100,\n      validationPassed: Math.abs(calcSubtotal - subtotal) <= 1, tolerance: 1\n    }\n  }\n};"
+      },
+      "id": "9922a82e-4ce4-4d95-9bad-f939634f04cd",
+      "name": "Parse XML DIAN1",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2176,
+        4848
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "pdf",
+        "binaryPropertyName": "file_0",
+        "options": {}
+      },
+      "id": "bd5c254b-a3f4-487a-a84a-bcdf200248a1",
+      "name": "Extract Text from PDF1",
+      "type": "n8n-nodes-base.extractFromFile",
+      "typeVersion": 1.1,
+      "position": [
+        2176,
+        5120
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const invoice = $input.first().json;\nconst tolerance = $('Workflow Configuration1').first().json.validationTolerance;\n\nlet calculatedSubtotal = 0;\nconst validatedLineItems = [];\n\nfor (const item of invoice.lineItems || []) {\n  const calculatedAmount = (item.quantity || 0) * (item.rate || 0);\n  const amountMatch = Math.abs(calculatedAmount - (item.amount || 0)) <= tolerance;\n  validatedLineItems.push({ ...item, calculatedAmount, amountMatch });\n  calculatedSubtotal += calculatedAmount;\n}\n\nconst calculatedTax   = calculatedSubtotal * ((invoice.taxRate || 0) / 100);\nconst calculatedTotal = calculatedSubtotal + calculatedTax;\nconst subtotalMatch   = Math.abs(calculatedSubtotal - (invoice.subtotal || 0)) <= tolerance;\nconst taxMatch        = Math.abs(calculatedTax - (invoice.taxAmount || 0)) <= tolerance;\nconst totalMatch      = Math.abs(calculatedTotal - (invoice.total || 0)) <= tolerance;\nconst validationPassed = subtotalMatch && taxMatch && totalMatch;\n\nreturn {\n  json: {\n    ...invoice,\n    lineItems: validatedLineItems,\n    validation: { calculatedSubtotal, calculatedTax, calculatedTotal, subtotalMatch, taxMatch, totalMatch, validationPassed, tolerance }\n  }\n};"
+      },
+      "id": "a1429657-dfd5-4adc-8d11-4a49bd10c515",
+      "name": "Validate and Recalculate Totals1",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3232,
+        5120
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const invoice = $input.first().json;\n\nfunction maskBankAccount(account) {\n  if (!account || account.toString().length < 4) return account;\n  return 'XXXX-XXXX-' + account.toString().slice(-4);\n}\n\nconst originalPII = { vendorBankAccount: invoice.vendorBankAccount };\n\nconst maskedInvoice = {\n  ...invoice,\n  vendorBankAccount: maskBankAccount(invoice.vendorBankAccount),\n  _originalPII: originalPII,\n  _piiMasked: true\n};\n\nreturn { json: maskedInvoice };"
+      },
+      "id": "ba7ee36e-994a-46af-8b4a-df3201460acf",
+      "name": "Mask PII Data1",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3408,
+        4848
+      ]
+    },
+    {
+      "parameters": {
         "conditions": {
           "options": {
+            "caseSensitive": true,
             "leftValue": "",
-            "caseSensitive": false,
-            "typeValidation": "loose"
+            "typeValidation": "strict",
+            "version": 3
           },
-          "combinator": "and",
           "conditions": [
             {
-              "id": "id-1",
+              "id": "ee06bbc2-9481-4fc5-bb70-046e3f515221",
+              "leftValue": "=",
+              "rightValue": "false",
               "operator": {
                 "type": "string",
-                "operation": "contains"
-              },
-              "leftValue": "={{ $('Capture Invoice Metadata').item.json.attachment_0.mimeType }}",
-              "rightValue": "pdf"
+                "operation": "equals"
+              }
             }
-          ]
-        }
-      },
-      "typeVersion": 2.3
-    },
-    {
-      "id": "8582e588-c4e2-43fb-ad1a-633b4a7fa75c",
-      "name": "Extract Text from PDF",
-      "type": "n8n-nodes-base.extractFromFile",
-      "position": [
-        -80,
-        -16
-      ],
-      "parameters": {
-        "options": {},
-        "operation": "pdf",
-        "binaryPropertyName": "attachment_0"
-      },
-      "typeVersion": 1.1
-    },
-    {
-      "id": "a62d04a5-7ea0-46a1-a134-e3db5f99d194",
-      "name": "OCR for Images",
-      "type": "n8n-nodes-base.httpRequest",
-      "position": [
-        -80,
-        192
-      ],
-      "parameters": {
-        "url": "={{ $('Workflow Configuration').first().json.ocrApiUrl }}",
-        "method": "POST",
-        "options": {
-          "response": {
-            "response": {
-              "responseFormat": "json"
-            }
-          }
+          ],
+          "combinator": "and"
         },
-        "sendBody": true,
-        "contentType": "multipart-form-data",
-        "authentication": "genericCredentialType",
-        "bodyParameters": {
-          "parameters": [
-            {
-              "name": "file",
-              "parameterType": "formBinaryData",
-              "inputDataFieldName": "attachment_0"
-            }
-          ]
-        }
+        "looseTypeValidation": "={{ false }}",
+        "options": {}
       },
-      "typeVersion": 4.3
-    },
-    {
-      "id": "63d81b7b-381a-4175-8d14-293fcc9b74b7",
-      "name": "Merge OCR Results",
-      "type": "n8n-nodes-base.merge",
-      "position": [
-        224,
-        96
-      ],
-      "parameters": {
-        "mode": "combine",
-        "options": {},
-        "combineBy": "combineAll"
-      },
-      "typeVersion": 3.2
-    },
-    {
-      "id": "2da77dd8-9952-45fc-97a7-71540ec81281",
-      "name": "AI Invoice Extractor",
-      "type": "@n8n/n8n-nodes-langchain.agent",
-      "position": [
-        480,
-        96
-      ],
-      "parameters": {
-        "text": "={{ $json.extractedText || $json.ParsedResults?.[0]?.ParsedText || '' }}",
-        "options": {
-          "systemMessage": "You are an invoice data extraction specialist. Extract structured data from the provided invoice text and return it in the exact JSON schema format.\n\nYour task:\n1. Extract all invoice header fields (invoice number, date, due date, vendor details)\n2. Extract all line items with description, quantity, rate, and amount\n3. Extract tax information and totals\n4. Flag any fields with low confidence\n5. Do NOT perform calculations - only extract what you see\n6. Return ONLY the structured JSON output\n\nIMPORTANT: If a field is unclear or missing, set it to null and mark confidence as low."
-        },
-        "promptType": "define",
-        "hasOutputParser": true
-      },
-      "typeVersion": 3
-    },
-    {
-      "id": "243f0c32-34b8-4759-b9e0-f954b6e7a3bb",
-      "name": "OpenAI GPT-4",
-      "type": "@n8n/n8n-nodes-langchain.lmChatOpenAi",
-      "position": [
-        448,
-        320
-      ],
-      "parameters": {
-        "model": {
-          "__rl": true,
-          "mode": "id",
-          "value": "gpt-4o"
-        },
-        "options": {},
-        "builtInTools": {}
-      },
-      "typeVersion": 1.3
-    },
-    {
-      "id": "330bba5d-8e1a-4995-bcec-7639b57a9f42",
-      "name": "Invoice Schema Parser",
-      "type": "@n8n/n8n-nodes-langchain.outputParserStructured",
-      "position": [
-        576,
-        320
-      ],
-      "parameters": {
-        "autoFix": true,
-        "schemaType": "manual",
-        "inputSchema": "{\n  \"type\": \"object\",\n  \"properties\": {\n    \"invoiceNumber\": {\n      \"type\": \"string\",\n      \"description\": \"The invoice number\"\n    },\n    \"invoiceDate\": {\n      \"type\": \"string\",\n      \"description\": \"The date the invoice was issued\"\n    },\n    \"dueDate\": {\n      \"type\": \"string\",\n      \"description\": \"The payment due date\"\n    },\n    \"vendorName\": {\n      \"type\": \"string\",\n      \"description\": \"The name of the vendor\"\n    },\n    \"vendorGST\": {\n      \"type\": \"string\",\n      \"description\": \"The vendor's GST number\"\n    },\n    \"vendorPAN\": {\n      \"type\": \"string\",\n      \"description\": \"The vendor's PAN number\"\n    },\n    \"vendorBankAccount\": {\n      \"type\": \"string\",\n      \"description\": \"The vendor's bank account number\"\n    },\n    \"subtotal\": {\n      \"type\": \"number\",\n      \"description\": \"The subtotal amount before tax\"\n    },\n    \"taxAmount\": {\n      \"type\": \"number\",\n      \"description\": \"The tax amount\"\n    },\n    \"taxRate\": {\n      \"type\": \"number\",\n      \"description\": \"The tax rate percentage\"\n    },\n    \"total\": {\n      \"type\": \"number\",\n      \"description\": \"The total amount including tax\"\n    },\n    \"lineItems\": {\n      \"type\": \"array\",\n      \"description\": \"Array of line items on the invoice\",\n      \"items\": {\n        \"type\": \"object\",\n        \"properties\": {\n          \"description\": {\n            \"type\": \"string\",\n            \"description\": \"Description of the line item\"\n          },\n          \"quantity\": {\n            \"type\": \"number\",\n            \"description\": \"Quantity of the item\"\n          },\n          \"rate\": {\n            \"type\": \"number\",\n            \"description\": \"Rate per unit\"\n          },\n          \"amount\": {\n            \"type\": \"number\",\n            \"description\": \"Total amount for the line item\"\n          }\n        }\n      }\n    },\n    \"confidence\": {\n      \"type\": \"object\",\n      \"description\": \"Field-level confidence scores\",\n      \"properties\": {\n        \"invoiceNumber\": {\n          \"type\": \"number\"\n        },\n        \"invoiceDate\": {\n          \"type\": \"number\"\n        },\n        \"dueDate\": {\n          \"type\": \"number\"\n        },\n        \"vendorName\": {\n          \"type\": \"number\"\n        },\n        \"vendorGST\": {\n          \"type\": \"number\"\n        },\n        \"vendorPAN\": {\n          \"type\": \"number\"\n        },\n        \"vendorBankAccount\": {\n          \"type\": \"number\"\n        },\n        \"subtotal\": {\n          \"type\": \"number\"\n        },\n        \"taxAmount\": {\n          \"type\": \"number\"\n        },\n        \"taxRate\": {\n          \"type\": \"number\"\n        },\n        \"total\": {\n          \"type\": \"number\"\n        }\n      }\n    }\n  }\n}"
-      },
-      "typeVersion": 1.3
-    },
-    {
-      "id": "7bc970a4-4ad1-4159-b5a4-4839c9740eaa",
-      "name": "Validate and Recalculate Totals",
-      "type": "n8n-nodes-base.code",
-      "position": [
-        880,
-        96
-      ],
-      "parameters": {
-        "jsCode": "const invoice = $input.first().json;\nconst tolerance = $('Workflow Configuration').first().json.validationTolerance;\n\n// Recalculate line totals\nlet calculatedSubtotal = 0;\nconst validatedLineItems = [];\n\nfor (const item of invoice.lineItems || []) {\n  const calculatedAmount = (item.quantity || 0) * (item.rate || 0);\n  const amountMatch = Math.abs(calculatedAmount - (item.amount || 0)) <= tolerance;\n  \n  validatedLineItems.push({\n    ...item,\n    calculatedAmount,\n    amountMatch\n  });\n  \n  calculatedSubtotal += calculatedAmount;\n}\n\n// Recalculate tax and total\nconst calculatedTax = calculatedSubtotal * ((invoice.taxRate || 0) / 100);\nconst calculatedTotal = calculatedSubtotal + calculatedTax;\n\n// Validation checks\nconst subtotalMatch = Math.abs(calculatedSubtotal - (invoice.subtotal || 0)) <= tolerance;\nconst taxMatch = Math.abs(calculatedTax - (invoice.taxAmount || 0)) <= tolerance;\nconst totalMatch = Math.abs(calculatedTotal - (invoice.total || 0)) <= tolerance;\n\nconst validationPassed = subtotalMatch && taxMatch && totalMatch;\n\nreturn {\n  json: {\n    ...invoice,\n    lineItems: validatedLineItems,\n    validation: {\n      calculatedSubtotal,\n      calculatedTax,\n      calculatedTotal,\n      subtotalMatch,\n      taxMatch,\n      totalMatch,\n      validationPassed,\n      tolerance\n    }\n  }\n};"
-      },
-      "typeVersion": 2
-    },
-    {
-      "id": "0004ac1f-05d3-49de-9ba9-8174f32d4516",
-      "name": "Mask PII Data",
-      "type": "n8n-nodes-base.code",
-      "position": [
-        1120,
-        96
-      ],
-      "parameters": {
-        "jsCode": "const invoice = $input.first().json;\n\n// PII masking functions\nfunction maskPAN(pan) {\n  if (!pan || pan.length < 10) return pan;\n  return 'XXXX-XXXX-' + pan.slice(-4);\n}\n\nfunction maskBankAccount(account) {\n  if (!account || account.length < 4) return account;\n  return 'XXXX-XXXX-' + account.slice(-4);\n}\n\nfunction maskGST(gst) {\n  if (!gst || gst.length < 6) return gst;\n  return 'XXXX-XXXX-' + gst.slice(-6);\n}\n\n// Store original values (encrypted in production)\nconst originalPII = {\n  vendorPAN: invoice.vendorPAN,\n  vendorBankAccount: invoice.vendorBankAccount,\n  vendorGST: invoice.vendorGST\n};\n\n// Apply masking\nconst maskedInvoice = {\n  ...invoice,\n  vendorPAN: maskPAN(invoice.vendorPAN),\n  vendorBankAccount: maskBankAccount(invoice.vendorBankAccount),\n  vendorGST: maskGST(invoice.vendorGST),\n  _originalPII: originalPII,\n  _piiMasked: true\n};\n\nreturn { json: maskedInvoice };"
-      },
-      "typeVersion": 2
-    },
-    {
-      "id": "3392ea76-e057-4a34-8b8b-9e48d64f6e81",
-      "name": "Check if Review Needed",
+      "id": "0ddc91b2-4b51-4c39-8ccd-a2c4ffe199b2",
+      "name": "Check if Review Needed1",
       "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
       "position": [
-        1392,
-        96
-      ],
-      "parameters": {
-        "options": {},
-        "conditions": {
-          "options": {
-            "leftValue": "",
-            "caseSensitive": true,
-            "typeValidation": "loose"
-          },
-          "combinator": "and",
-          "conditions": [
-            {
-              "id": "id-1",
-              "operator": {
-                "type": "boolean",
-                "operation": "true"
-              },
-              "leftValue": "={{ !$json.validation?.validationPassed || Object.values($json.confidence || {}).some(c => c < $('Workflow Configuration').first().json.confidenceThreshold) }}"
-            }
-          ]
-        }
-      },
-      "typeVersion": 2.3
+        3632,
+        4848
+      ]
     },
     {
-      "id": "ebee130e-ad08-4b50-b4b4-1e2671064759",
-      "name": "Wait for Human Review",
-      "type": "n8n-nodes-base.wait",
-      "position": [
-        2016,
-        -208
-      ],
-      "webhookId": "82322453-8bc2-4979-90de-d5ffaafe4ec5",
       "parameters": {
         "resume": "webhook",
-        "options": {},
-        "responseMode": "lastNode"
+        "responseMode": "lastNode",
+        "options": {}
       },
-      "typeVersion": 1.1
+      "id": "babd9363-1cc2-458f-981c-5880391ff935",
+      "name": "Wait for Human Review1",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [
+        4192,
+        4640
+      ],
+      "webhookId": "82322453-8bc2-4979-90de-d5ffaafe4ec5"
     },
     {
-      "id": "98f2f9df-273a-4ade-bf0b-284354ce2b69",
-      "name": "Send Review Request",
-      "type": "n8n-nodes-base.slack",
-      "position": [
-        1824,
-        -208
-      ],
-      "webhookId": "08ff2c2e-e8a8-4812-847b-5cc1d65c4e0c",
       "parameters": {
-        "text": "=Invoice Review Required\n\n*Invoice:* {{ $json.invoiceNumber }}\n*Vendor:* {{ $json.vendorName }}\n*Total:* {{ $json.total }}\n*Issue:* {{ !$json.validation?.validationPassed ? \"Validation failed - amounts don't match\" : \"Low confidence extraction\" }}\n\n*Validation Details:*\n- Subtotal Match: {{ $json.validation?.subtotalMatch }}\n- Tax Match: {{ $json.validation?.taxMatch }}\n- Total Match: {{ $json.validation?.totalMatch }}\n\nPlease review and approve/reject.",
-        "select": "channel",
-        "channelId": {
+        "operation": "append",
+        "documentId": {
           "__rl": true,
-          "mode": "id",
-          "value": "={{ $('Workflow Configuration').first().json.slackChannel }}"
+          "value": "=1DTpZK4YrVJ8MBr04Bgy-LGD-soJqneP1wiEkmm9aQXQ",
+          "mode": "id"
         },
-        "otherOptions": {}
-      },
-      "typeVersion": 2.4
-    },
-    {
-      "id": "703bbaa6-08bd-4aea-b088-a47621f95b16",
-      "name": "Create QuickBooks Bill",
-      "type": "n8n-nodes-base.quickbooks",
-      "position": [
-        2416,
-        128
-      ],
-      "parameters": {
-        "Line": [
-          {
-            "Amount": "={{ $json.lineItems[0].amount }}",
-            "itemId": "={{ $json.lineItems[0].itemId }}",
-            "LineNum": 1,
-            "DetailType": "ItemBasedExpenseLineDetail",
-            "Description": "={{ $json.lineItems[0].description }}"
-          }
-        ],
-        "resource": "bill",
-        "VendorRef": "={{ $json.vendorName }}",
-        "operation": "create",
-        "additionalFields": {
-          "DueDate": "={{ $json.dueDate }}",
-          "TxnDate": "={{ $json.invoiceDate }}",
-          "TotalAmt": "={{ $json.totalAmount }}"
-        }
-      },
-      "typeVersion": 1
-    },
-    {
-      "id": "af8ca67d-4b89-438c-911f-8d8fd872845a",
-      "name": "Log to Audit Trail",
-      "type": "n8n-nodes-base.googleSheets",
-      "position": [
-        2864,
-        128
-      ],
-      "parameters": {
+        "sheetName": {
+          "__rl": true,
+          "value": "gid=0",
+          "mode": "list",
+          "cachedResultName": "Hoja 1",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1DTpZK4YrVJ8MBr04Bgy-LGD-soJqneP1wiEkmm9aQXQ/edit#gid=0"
+        },
         "columns": {
+          "mappingMode": "defineBelow",
           "value": {
-            "total": "={{ $json.total }}",
-            "fileHash": "={{ $json.fileHash }}",
-            "vendorName": "={{ $json.vendorName }}",
-            "quickbooksId": "={{ $json.quickbooksId }}",
-            "humanReviewed": "={{ $json.humanReviewed }}",
             "invoiceNumber": "={{ $json.invoiceNumber }}",
-            "auditTimestamp": "={{ $json.auditTimestamp }}",
-            "confidenceScores": "={{ $json.confidenceScores }}",
-            "processingStatus": "={{ $json.processingStatus }}",
-            "validationResults": "={{ $json.validationResults }}"
+            "vendorName": "={{ $json.vendorName }}",
+            "total": "={{ $json.total }}",
+            "humanReviewed": "={{ false }}",
+            "fileHash": "={{ $json.fileHash }}",
+            "invoiceSource": "={{ $json.invoiceSource || $json._source }}",
+            "invoiceDate": "={{ $json.invoiceDate }}",
+            "dueDate": "={{ $json.dueDate }}",
+            "vendorNIT": "={{ $json.vendorNIT }}",
+            "subtotal": "={{ $json.subtotal }}",
+            "taxAmount": "={{ $json.taxAmount }}",
+            "taxRate": "={{ $json.taxRate }}",
+            "validationPassed": "={{ $json.validation?.validationPassed }}",
+            "processedAt": "={{ $now.toISO() }}"
           },
+          "matchingColumns": [
+            "invoiceNumber"
+          ],
           "schema": [
             {
               "id": "invoiceNumber",
-              "required": false,
               "displayName": "invoiceNumber",
-              "defaultMatch": true,
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
               "canBeUsedToMatch": true
+            },
+            {
+              "id": "invoiceDate",
+              "displayName": "invoiceDate",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "dueDate",
+              "displayName": "dueDate",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
             },
             {
               "id": "vendorName",
-              "required": false,
               "displayName": "vendorName",
+              "required": false,
               "defaultMatch": false,
+              "display": true,
+              "type": "string",
               "canBeUsedToMatch": true
+            },
+            {
+              "id": "vendorNIT",
+              "displayName": "vendorNIT",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "subtotal",
+              "displayName": "subtotal",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "taxAmount",
+              "displayName": "taxAmount",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "taxRate",
+              "displayName": "taxRate",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
             },
             {
               "id": "total",
-              "required": false,
               "displayName": "total",
+              "required": false,
               "defaultMatch": false,
+              "display": true,
+              "type": "string",
               "canBeUsedToMatch": true
             },
             {
-              "id": "auditTimestamp",
+              "id": "invoiceSource",
+              "displayName": "invoiceSource",
               "required": false,
-              "displayName": "auditTimestamp",
               "defaultMatch": false,
+              "display": true,
+              "type": "string",
               "canBeUsedToMatch": true
             },
             {
-              "id": "quickbooksId",
+              "id": "validationPassed",
+              "displayName": "validationPassed",
               "required": false,
-              "displayName": "quickbooksId",
               "defaultMatch": false,
-              "canBeUsedToMatch": true
-            },
-            {
-              "id": "processingStatus",
-              "required": false,
-              "displayName": "processingStatus",
-              "defaultMatch": false,
-              "canBeUsedToMatch": true
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
             },
             {
               "id": "humanReviewed",
-              "required": false,
               "displayName": "humanReviewed",
+              "required": false,
               "defaultMatch": false,
+              "display": true,
+              "type": "string",
               "canBeUsedToMatch": true
             },
             {
-              "id": "validationResults",
+              "id": "processedAt",
+              "displayName": "processedAt",
               "required": false,
-              "displayName": "validationResults",
               "defaultMatch": false,
-              "canBeUsedToMatch": true
-            },
-            {
-              "id": "confidenceScores",
-              "required": false,
-              "displayName": "confidenceScores",
-              "defaultMatch": false,
-              "canBeUsedToMatch": true
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
             },
             {
               "id": "fileHash",
-              "required": false,
               "displayName": "fileHash",
+              "required": false,
               "defaultMatch": false,
+              "display": true,
+              "type": "string",
               "canBeUsedToMatch": true
             }
           ],
-          "mappingMode": "defineBelow",
-          "matchingColumns": [
-            "invoiceNumber"
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "id": "058a118d-040a-4fa4-90ed-1638b53a7601",
+      "name": "Log to Audit Trail1",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        4384,
+        4864
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "bDZrbf8DRhMQedzl",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "sendTo": "camilomontoyadev2026@gmail.com",
+        "subject": "=⚠️ Revisión requerida: {{ $json.vendorName }} - ${{ $json.total }}",
+        "message": "=<h3>Factura requiere revisión manual</h3>\n<ul>\n  <li><b>Proveedor:</b> {{ $json.vendorName }}</li>\n  <li><b>NIT:</b> {{ $json._originalPII.vendorNIT }}</li>\n  <li><b>N° Factura:</b> {{ $json.invoiceNumber }}</li>\n  <li><b>Fecha:</b> {{ $json.invoiceDate }}</li>\n  <li><b>Total:</b> ${{ $json.total }}</li>\n</ul>\n<p><a href=\"{{ $execution.resumeUri }}\">✅ Aprobar y continuar</a></p>",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.2,
+      "position": [
+        3952,
+        4640
+      ],
+      "id": "8927b14f-7a37-4d2f-8202-41f7fef1283f",
+      "name": "Send a message1",
+      "webhookId": "6f650afa-6739-4f31-9727-4dbc2c65028f",
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "UORyPOmcveRa9M10",
+          "name": "Gmail account 2"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "getAll",
+        "limit": 1,
+        "simple": false,
+        "filters": {
+          "labelIds": [
+            "Label_5946788195018587455"
           ]
         },
-        "options": {},
-        "operation": "appendOrUpdate",
-        "sheetName": {
-          "__rl": true,
-          "mode": "name",
-          "value": "Audit Log"
-        },
-        "documentId": {
-          "__rl": true,
-          "mode": "id",
-          "value": "={{ $('Workflow Configuration').first().json.auditSheetId }}"
+        "options": {
+          "downloadAttachments": true
         }
       },
-      "typeVersion": 4.7
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.2,
+      "position": [
+        960,
+        5104
+      ],
+      "id": "df749664-8c1a-48b5-a409-ccd395df80d1",
+      "name": "Get many messages1",
+      "webhookId": "7a603631-be1d-448d-9e97-5eaa3547c4cd",
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "UORyPOmcveRa9M10",
+          "name": "Gmail account 2"
+        }
+      }
     },
     {
-      "id": "532be0b0-4097-465a-87dc-6a7ce8700051",
-      "name": "Send Success Notification",
-      "type": "n8n-nodes-base.slack",
-      "position": [
-        3120,
-        128
-      ],
-      "webhookId": "b705351c-bfdc-4aea-be8f-978e5ed72f47",
       "parameters": {
-        "text": "=✅ Invoice Processed Successfully\n\n*Invoice:* {{ $json.invoiceNumber }}\n*Vendor:* {{ $json.vendorName }}\n*Total:* {{ $json.total }}\n*QuickBooks ID:* {{ $json.quickbooksId }}\n*Human Reviewed:* {{ $json.humanReviewed ? \"Yes\" : \"No\" }}\n\nAudit log updated.",
-        "select": "channel",
-        "channelId": {
-          "__rl": true,
-          "mode": "id",
-          "value": "={{ $('Workflow Configuration').first().json.slackChannel }}"
-        },
-        "otherOptions": {}
+        "model": "llama-3.3-70b-versatile",
+        "options": {}
       },
-      "typeVersion": 2.4
+      "type": "@n8n/n8n-nodes-langchain.lmChatGroq",
+      "typeVersion": 1,
+      "position": [
+        2640,
+        5552
+      ],
+      "id": "2d5e3d86-3b3e-4390-b3cc-eccefe472e53",
+      "name": "Groq Chat Model1",
+      "credentials": {
+        "groqApi": {
+          "id": "ernzoPAc2qH1DTmO",
+          "name": "Groq account"
+        }
+      }
     },
     {
-      "id": "2313ccc7-7d6a-4cf9-98e2-209b97a1373c",
-      "name": "Prepare Audit Log Entry",
-      "type": "n8n-nodes-base.set",
-      "position": [
-        2688,
-        128
-      ],
       "parameters": {
-        "options": {},
-        "assignments": {
-          "assignments": [
+        "jsCode": "const text = $input.item.json.text;\nreturn [{ json: { text: text } }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2400,
+        5120
+      ],
+      "id": "f74c3f78-da58-4c89-a9c9-50e38b9b2ce3",
+      "name": "Code in JavaScript2"
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "={{ $json.text }}",
+        "messages": {
+          "messageValues": [
             {
-              "id": "id-1",
-              "name": "auditTimestamp",
-              "type": "string",
-              "value": "={{ $now.toISO() }}"
-            },
-            {
-              "id": "id-2",
-              "name": "quickbooksId",
-              "type": "string",
-              "value": "={{ $json.id }}"
-            },
-            {
-              "id": "id-3",
-              "name": "processingStatus",
-              "type": "string",
-              "value": "completed"
-            },
-            {
-              "id": "id-4",
-              "name": "humanReviewed",
-              "type": "boolean",
-              "value": "={{ $('Wait for Human Review').first() ? true : false }}"
-            },
-            {
-              "id": "id-5",
-              "name": "validationResults",
-              "type": "string",
-              "value": "={{ JSON.stringify($json.validation) }}"
-            },
-            {
-              "id": "id-6",
-              "name": "confidenceScores",
-              "type": "string",
-              "value": "={{ JSON.stringify($json.confidence) }}"
-            },
-            {
-              "id": "id-7",
-              "name": "maskedData",
-              "type": "boolean",
-              "value": true
+              "type": "AIMessagePromptTemplate",
+              "message": "Eres un extractor de facturas colombianas. Extrae ÚNICAMENTE estos campos y responde SOLO con JSON:  {\"invoiceNumber\": \"\", \"invoiceDate\": \"\", \"vendorName\": \"\", \"vendorNIT\": \"\",  \"clientName\": \"\", \"clientNIT\": \"\", \"subtotal\": 0, \"taxAmount\": 0,  \"taxRate\": 0, \"total\": 0, \"source\": \"pdf\"}  Si no encuentras un campo déjalo en null."
             }
           ]
         },
-        "includeOtherFields": true
+        "batching": {}
       },
-      "typeVersion": 3.4
-    },
-    {
-      "id": "5c5cb05c-fd9c-43b2-b52d-a72f615bd29f",
-      "name": "OpenAI GPT-4 for Parser",
-      "type": "@n8n/n8n-nodes-langchain.lmChatOpenAi",
+      "type": "@n8n/n8n-nodes-langchain.chainLlm",
+      "typeVersion": 1.9,
       "position": [
-        656,
-        528
+        2640,
+        5120
       ],
-      "parameters": {
-        "model": {
-          "__rl": true,
-          "mode": "id",
-          "value": "gpt-4o"
-        },
-        "options": {},
-        "builtInTools": {}
-      },
-      "typeVersion": 1.3
+      "id": "19f44ef7-6381-459e-9fa8-932a545b6724",
+      "name": "Basic LLM Chain1"
     },
     {
-      "id": "7b0d715c-d7d6-480b-9cd5-6881ef73f397",
-      "name": "Sticky Note1",
+      "parameters": {
+        "jsCode": "const raw = $input.item.json.text;\n\n// Extraer solo el bloque JSON — el LLM a veces mete texto antes\nlet jsonStr = raw.replace(/```json|```/g, '').trim();\nconst start = jsonStr.indexOf('{');\nconst end = jsonStr.lastIndexOf('}');\nif (start !== -1 && end !== -1) {\n  jsonStr = jsonStr.substring(start, end + 1);\n}\n\nconst parsed = JSON.parse(jsonStr);\n\nif (parsed.invoiceNumber) {\n  parsed.invoiceNumber = parsed.invoiceNumber.replace(/\\s+/g, '');\n}\n\nif (parsed.invoiceDate) {\n  const normalized = parsed.invoiceDate.replace(/[.\\-]/g, '/');\n  const parts = normalized.split('/');\n  if (parts.length === 3) {\n    if (parts[0].length === 4) {\n      parsed.invoiceDate = `${parts[0]}-${parts[1]}-${parts[2]}`;\n    } else {\n      parsed.invoiceDate = `${parts[2]}-${parts[1]}-${parts[0]}`;\n    }\n  }\n}\n\nif (!parsed.subtotal && parsed.total) {\n  parsed.subtotal = parsed.total;\n  parsed.taxAmount = 0;\n  parsed.taxRate = 0;\n}\n\nparsed.invoiceSource = 'pdf';\n\nreturn [{ json: parsed }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2992,
+        5120
+      ],
+      "id": "4192f6a7-987e-4991-9542-875daa742a7c",
+      "name": "Code in JavaScript3"
+    },
+    {
+      "parameters": {
+        "content": "## v2 — Adaptación Colombia\n\n**Flujo por tipo de archivo:**\n- **ZIP** → Compression → Detectar Tipo Archivo 02 → XML o PDF\n- **PDF directo** → Normalizar Binary PDF → Extract Text from PDF → LLM → Sheets\n- **Imagen directa** → Groq Vision Preparar → Groq Vision Request → Parser → Sheets\n\n**Fixes aplicados:**\n- Switch 01: rightValues sin prefijo = (bug principal)\n- Output 1 y 2 del Switch ahora conectados\n- Rama imagen usa Groq Vision API (llama-3.2-11b-vision-preview)\n- invoiceSource: 'xml-dian' | 'pdf' | 'image'",
+        "height": 492,
+        "width": 560
+      },
+      "id": "85672f7d-df1f-48d9-9fcf-5b029df0257f",
+      "name": "Sticky Note — v2 Colombia1",
       "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
       "position": [
-        -1296,
-        -32
-      ],
-      "parameters": {
-        "color": 7,
-        "width": 320,
-        "height": 320,
-        "content": "## Email Trigger\nWatches inbox and downloads invoice attachments automatically."
-      },
-      "typeVersion": 1
-    },
-    {
-      "id": "2c11c5ff-21cd-4f6a-a529-e1c3375110e1",
-      "name": "Sticky Note",
-      "type": "n8n-nodes-base.stickyNote",
-      "position": [
-        -928,
-        -32
-      ],
-      "parameters": {
-        "color": 7,
-        "width": 336,
-        "height": 336,
-        "content": "## Configuration\nStores OCR API, thresholds, Slack channel, and audit sheet settings. and Extracts sender info, timestamp, file hash, and vendor details."
-      },
-      "typeVersion": 1
-    },
-    {
-      "id": "33e0643c-a529-481e-ab04-f5c9bad57d76",
-      "name": "Sticky Note3",
-      "type": "n8n-nodes-base.stickyNote",
-      "position": [
-        -160,
-        -192
-      ],
-      "parameters": {
-        "color": 7,
-        "width": 320,
-        "height": 576,
-        "content": "## File Processing\nRoutes PDF to extractor or images to OCR API for text extraction."
-      },
-      "typeVersion": 1
-    },
-    {
-      "id": "0f6d8ca1-4844-4d92-b39d-59615b61337f",
-      "name": "Sticky Note4",
-      "type": "n8n-nodes-base.stickyNote",
-      "position": [
-        432,
-        -64
-      ],
-      "parameters": {
-        "color": 7,
-        "width": 320,
-        "height": 320,
-        "content": "## AI Extraction\nAI extracts structured invoice data with confidence scores."
-      },
-      "typeVersion": 1
-    },
-    {
-      "id": "154488fb-3e0d-44fe-8ebe-130eb5455da0",
-      "name": "Sticky Note5",
-      "type": "n8n-nodes-base.stickyNote",
-      "position": [
-        816,
-        -48
-      ],
-      "parameters": {
-        "color": 7,
-        "width": 464,
-        "height": 320,
-        "content": "## Validation and Masking\nRecalculates totals and checks for mismatches and Masks sensitive data like PAN, GST, and bank details."
-      },
-      "typeVersion": 1
-    },
-    {
-      "id": "35f6626f-fc9f-4452-84a9-c62734144635",
-      "name": "Sticky Note6",
-      "type": "n8n-nodes-base.stickyNote",
-      "position": [
-        1328,
-        -48
-      ],
-      "parameters": {
-        "color": 7,
-        "width": 320,
-        "height": 320,
-        "content": "## Review Check\nFlags invoices needing human review based on validation or confidence."
-      },
-      "typeVersion": 1
-    },
-    {
-      "id": "4ad1c7d4-cf81-4e40-acc4-3dbd5092c09f",
-      "name": "Sticky Note7",
-      "type": "n8n-nodes-base.stickyNote",
-      "position": [
-        1744,
-        -368
-      ],
-      "parameters": {
-        "color": 7,
-        "width": 496,
-        "height": 320,
-        "content": "## Human Review\nSends Slack alert and waits for approval if issues are found."
-      },
-      "typeVersion": 1
-    },
-    {
-      "id": "cdeed72c-3983-4827-9446-eddae4e1bfb0",
-      "name": "Sticky Note8",
-      "type": "n8n-nodes-base.stickyNote",
-      "position": [
-        2384,
-        -16
-      ],
-      "parameters": {
-        "color": 7,
-        "width": 224,
-        "height": 320,
-        "content": "## Accounting Sync\nCreates bill in QuickBooks for approved invoices."
-      },
-      "typeVersion": 1
-    },
-    {
-      "id": "1e9d1916-ef4c-4e57-b12c-1dce1236c238",
-      "name": "Sticky Note9",
-      "type": "n8n-nodes-base.stickyNote",
-      "position": [
-        2656,
-        -16
-      ],
-      "parameters": {
-        "color": 7,
-        "width": 352,
-        "height": 320,
-        "content": "## Audit Logging\nLogs processing details and results to Google Sheets."
-      },
-      "typeVersion": 1
-    },
-    {
-      "id": "ba17386f-97fe-4872-82fc-eb1a4434142d",
-      "name": "Sticky Note10",
-      "type": "n8n-nodes-base.stickyNote",
-      "position": [
-        -1920,
-        -16
-      ],
-      "parameters": {
-        "width": 480,
-        "height": 368,
-        "content": "## How it works\nMonitors email for invoice attachments, extracts data using OCR and AI, validates totals, masks sensitive fields, and decides whether to auto-process or send for review.\n\n## Setup\nConnect Gmail, OpenAI, OCR API, Slack, QuickBooks, and Google Sheets. Configure thresholds, audit sheet, and test with sample invoices before enabling.."
-      },
-      "typeVersion": 1
-    },
-    {
-      "id": "81d06077-6579-4d81-86a1-8d92c61f81ab",
-      "name": "Sticky Note11",
-      "type": "n8n-nodes-base.stickyNote",
-      "position": [
-        3040,
-        -16
-      ],
-      "parameters": {
-        "color": 7,
-        "width": 352,
-        "height": 320,
-        "content": "## Notifications\nSends success message after invoice is processed."
-      },
-      "typeVersion": 1
+        352,
+        4928
+      ]
     }
   ],
   "pinData": {},
   "connections": {
-    "OpenAI GPT-4": {
-      "ai_languageModel": [
-        [
-          {
-            "node": "AI Invoice Extractor",
-            "type": "ai_languageModel",
-            "index": 0
-          }
-        ]
-      ]
-    },
-    "Mask PII Data": {
+    "Normalizar Binary PDF": {
       "main": [
         [
           {
-            "node": "Check if Review Needed",
+            "node": "Extract Text from PDF1",
             "type": "main",
             "index": 0
           }
         ]
       ]
     },
-    "OCR for Images": {
+    "Groq Vision Preparar": {
       "main": [
         [
           {
-            "node": "Merge OCR Results",
+            "node": "Code JSON Parser Imagen",
             "type": "main",
-            "index": 1
+            "index": 0
           }
         ]
       ]
     },
-    "Check File Type": {
+    "Code JSON Parser Imagen": {
       "main": [
         [
           {
-            "node": "Extract Text from PDF",
+            "node": "Validate and Recalculate Totals1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Workflow Configuration1": {
+      "main": [
+        [
+          {
+            "node": "Capture Invoice Metadata1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Capture Invoice Metadata1": {
+      "main": [
+        [
+          {
+            "node": "Detectar tipo archivo ",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Detectar tipo archivo ": {
+      "main": [
+        [
+          {
+            "node": "Compression1",
             "type": "main",
             "index": 0
           }
         ],
         [
           {
-            "node": "OCR for Images",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
-    },
-    "Merge OCR Results": {
-      "main": [
-        [
-          {
-            "node": "AI Invoice Extractor",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
-    },
-    "Log to Audit Trail": {
-      "main": [
-        [
-          {
-            "node": "Send Success Notification",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
-    },
-    "Send Review Request": {
-      "main": [
-        [
-          {
-            "node": "Wait for Human Review",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
-    },
-    "AI Invoice Extractor": {
-      "main": [
-        [
-          {
-            "node": "Validate and Recalculate Totals",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
-    },
-    "Extract Text from PDF": {
-      "main": [
-        [
-          {
-            "node": "Merge OCR Results",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
-    },
-    "Invoice Email Trigger": {
-      "main": [
-        [
-          {
-            "node": "Workflow Configuration",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
-    },
-    "Invoice Schema Parser": {
-      "ai_outputParser": [
-        [
-          {
-            "node": "AI Invoice Extractor",
-            "type": "ai_outputParser",
-            "index": 0
-          }
-        ]
-      ]
-    },
-    "Wait for Human Review": {
-      "main": [
-        [
-          {
-            "node": "Create QuickBooks Bill",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
-    },
-    "Check if Review Needed": {
-      "main": [
-        [
-          {
-            "node": "Send Review Request",
+            "node": "Normalizar Binary PDF",
             "type": "main",
             "index": 0
           }
         ],
         [
           {
-            "node": "Create QuickBooks Bill",
+            "node": "Groq Vision Preparar",
             "type": "main",
             "index": 0
           }
         ]
       ]
     },
-    "Create QuickBooks Bill": {
+    "Compression1": {
       "main": [
         [
           {
-            "node": "Prepare Audit Log Entry",
+            "node": "Detectar Tipo Archivo ",
             "type": "main",
             "index": 0
           }
         ]
       ]
     },
-    "Workflow Configuration": {
+    "Detectar Tipo Archivo ": {
       "main": [
         [
           {
-            "node": "Capture Invoice Metadata",
+            "node": "Parse XML DIAN1",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Extract Text from PDF1",
             "type": "main",
             "index": 0
           }
         ]
       ]
     },
-    "OpenAI GPT-4 for Parser": {
+    "Parse XML DIAN1": {
+      "main": [
+        [
+          {
+            "node": "Mask PII Data1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract Text from PDF1": {
+      "main": [
+        [
+          {
+            "node": "Code in JavaScript2",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validate and Recalculate Totals1": {
+      "main": [
+        [
+          {
+            "node": "Mask PII Data1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Mask PII Data1": {
+      "main": [
+        [
+          {
+            "node": "Check if Review Needed1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check if Review Needed1": {
+      "main": [
+        [
+          {
+            "node": "Send a message1",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Log to Audit Trail1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Wait for Human Review1": {
+      "main": [
+        [
+          {
+            "node": "Log to Audit Trail1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send a message1": {
+      "main": [
+        [
+          {
+            "node": "Wait for Human Review1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get many messages1": {
+      "main": [
+        [
+          {
+            "node": "Workflow Configuration1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Groq Chat Model1": {
       "ai_languageModel": [
         [
           {
-            "node": "Invoice Schema Parser",
+            "node": "Basic LLM Chain1",
             "type": "ai_languageModel",
             "index": 0
           }
         ]
       ]
     },
-    "Prepare Audit Log Entry": {
+    "Code in JavaScript2": {
       "main": [
         [
           {
-            "node": "Log to Audit Trail",
+            "node": "Basic LLM Chain1",
             "type": "main",
             "index": 0
           }
         ]
       ]
     },
-    "Capture Invoice Metadata": {
+    "Basic LLM Chain1": {
       "main": [
         [
           {
-            "node": "Check File Type",
+            "node": "Code in JavaScript3",
             "type": "main",
             "index": 0
           }
         ]
       ]
     },
-    "Validate and Recalculate Totals": {
+    "Code in JavaScript3": {
       "main": [
         [
           {
-            "node": "Mask PII Data",
+            "node": "Validate and Recalculate Totals1",
             "type": "main",
             "index": 0
           }
         ]
       ]
     }
-  }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "availableInMCP": false,
+    "timeSavedMode": "fixed",
+    "timezone": "America/Bogota",
+    "callerPolicy": "workflowsFromSameOwner"
+  },
+  "versionId": "bdcd18fb-9294-4e41-b17f-1f314d9d6e7e",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "87776cfe6d1aa555c1d194a45707abc55cb5cfa662475a2847b45a80ebdc0aa2"
+  },
+  "nodeGroups": [],
+  "id": "L4pFIlbjb96W5fwt",
+  "tags": []
 }
